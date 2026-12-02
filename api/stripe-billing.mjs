@@ -1,11 +1,11 @@
 import Stripe from "stripe";
 
-const secretKey=process.env.STRIPE_SECRET_KEY||"";
-const webhookSecret=process.env.STRIPE_WEBHOOK_SECRET||"";
+const secretKey=(process.env.STRIPE_SECRET_KEY||"").trim();
+const webhookSecret=(process.env.STRIPE_WEBHOOK_SECRET||"").trim();
 const stripe=secretKey?new Stripe(secretKey):null;
 
 export function stripeState(){
-  return {configured:!!stripe,webhook_configured:!!webhookSecret,livemode:secretKey.startsWith("sk_live_")};
+  return {configured:!!stripe,webhook_configured:!!webhookSecret,webhook_secret_valid:webhookSecret.startsWith("whsec_"),livemode:secretKey.startsWith("sk_live_")};
 }
 
 function required(){
@@ -36,9 +36,20 @@ export async function createCheckout({customerId,userId,priceId,tier,successUrl,
 export async function createPortal({customerId,returnUrl}){return required().billingPortal.sessions.create({customer:customerId,return_url:returnUrl});}
 export function constructStripeEvent(rawBody,signature){
   if(!webhookSecret)throw Object.assign(new Error("Stripe webhook verification is not configured"),{status:503,code:"billing_not_configured"});
-  try{return required().webhooks.constructEvent(rawBody,signature,webhookSecret)}catch{throw Object.assign(new Error("Invalid Stripe webhook signature"),{status:400,code:"invalid_webhook_signature"})}
+  try{return required().webhooks.constructEvent(rawBody,signature,webhookSecret)}catch(error){
+    const rawReason=String(error?.message||"Signature verification failed"),safeReason=/timestamp/i.test(rawReason)?"timestamp_out_of_tolerance":/no signatures found/i.test(rawReason)?"signature_header_missing":"signature_mismatch";
+    console.error("stripe-webhook-signature",safeReason,webhookSecret.startsWith("whsec_")?"":"(webhook secret does not start with whsec_)");
+    throw Object.assign(new Error("Invalid Stripe webhook signature"),{status:400,code:"invalid_webhook_signature",signature_reason:safeReason});
+  }
 }
 export async function retrieveSubscription(id){return required().subscriptions.retrieve(id);}
+export async function listStripeSubscriptions({customerId}={}){
+  const subscriptions=[];
+  for await (const subscription of required().subscriptions.list({...(customerId?{customer:customerId}:{}),status:"all",limit:100}))subscriptions.push(subscription);
+  const rank={active:3,trialing:2,past_due:1};
+  subscriptions.sort((a,b)=>(rank[a.status]||0)-(rank[b.status]||0)||a.created-b.created);
+  return subscriptions;
+}
 
 export async function listBillingTransactions({customerId,limit=25}={}){
   const invoices=await required().invoices.list({...(customerId?{customer:customerId}:{}),limit:Math.max(1,Math.min(100,Number(limit)||25))});
