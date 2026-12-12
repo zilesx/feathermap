@@ -4,6 +4,7 @@ import "./platform-controls.css";
 import {networkError} from "../request-errors";
 
 const API=process.env.NEXT_PUBLIC_API_URL||"https://api.feather-map.com";
+const MEMBERSHIP_CAPABILITIES=[["map_aggregate","Regional category map"],["category_drilldown","Category drill-down & activity feed"],["community_actions","Reporting, comments, confirmations & saved sightings"],["species_details","Species details, photos, weather & banded birds"],["harvest_journal","Private field notes & harvest journal"],["ai_features","Future AI features"]] as const;
 
 async function call(path:string,token:string,options:RequestInit={}){
  let response:Response;try{response=await fetch(`${API}${path}`,{...options,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...options.headers}})}catch(cause){throw networkError("admin",cause)}
@@ -100,6 +101,7 @@ export default function PlatformControls({visible,token}:{visible:boolean;token:
     <label>Description<textarea value={level.description||""} onChange={event=>setMemberships(items=>items.map((item,i)=>i===index?{...item,description:event.target.value}:item))}/></label>
     <div><label>Badge color<input type="color" value={level.badge_color||"#9bdc28"} onChange={event=>setMemberships(items=>items.map((item,i)=>i===index?{...item,badge_color:event.target.value}:item))}/></label><label>Order<input type="number" value={level.sort_order||100} onChange={event=>setMemberships(items=>items.map((item,i)=>i===index?{...item,sort_order:Number(event.target.value)}:item))}/></label></div>
     <label><input type="checkbox" checked={level.active!==false} onChange={event=>setMemberships(items=>items.map((item,i)=>i===index?{...item,active:event.target.checked}:item))}/> Active</label>
+    <fieldset className="membership-capabilities"><legend>Included capabilities ({level.key})</legend>{MEMBERSHIP_CAPABILITIES.map(([capKey,capLabel])=><label key={capKey}><input type="checkbox" checked={Boolean(level.capabilities?.[capKey])} onChange={event=>setMemberships(items=>items.map((item,i)=>i===index?{...item,capabilities:{...(item.capabilities||{}),[capKey]:event.target.checked}}:item))}/><span>{capLabel}</span></label>)}</fieldset>
     <label>External product ID<input value={level.external_product_id||""} onChange={event=>setMemberships(items=>items.map((item,i)=>i===index?{...item,external_product_id:event.target.value}:item))}/></label>
     <label>External price ID<input value={level.external_price_id||""} onChange={event=>setMemberships(items=>items.map((item,i)=>i===index?{...item,external_price_id:event.target.value}:item))}/></label>
     <button className="primary" onClick={()=>saveMembership(level)}>Save membership</button>
